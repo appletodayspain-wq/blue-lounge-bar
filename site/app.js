@@ -137,9 +137,14 @@ function renderList(){
   $('#list').innerHTML=html||`<p class="none">No encontramos «${esc(q)}». Prueba con otra palabra.</p>`;
   spy();
 }
-let spyObs=null;
+let spyObs=null,spyCur=null,catsTouch=0;
+['touchstart','pointerdown','wheel'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target.closest&&e.target.closest('#cats'))catsTouch=Date.now()},{passive:true}));
 function spy(){if(!('IntersectionObserver' in window))return;if(spyObs)spyObs.disconnect();
-  spyObs=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){document.querySelectorAll('#cats .chip').forEach(a=>{const on=a.dataset.cs===e.target.id;a.classList.toggle('on',on);if(on)a.scrollIntoView({block:'nearest',inline:'center'})})}})},{rootMargin:'-140px 0px -70% 0px'});
+  // Solo se desplaza la fila de categorías (nunca la página), y no mientras el cliente la está tocando
+  spyObs=new IntersectionObserver(es=>{es.forEach(e=>{if(!e.isIntersecting||e.target.id===spyCur)return;spyCur=e.target.id;
+    const row=document.getElementById('cats');if(!row)return;
+    row.querySelectorAll('.chip').forEach(a=>{const on=a.dataset.cs===spyCur;a.classList.toggle('on',on);
+      if(on&&Date.now()-catsTouch>1500){const left=a.offsetLeft-(row.clientWidth-a.offsetWidth)/2;row.scrollTo({left:Math.max(0,left),behavior:'smooth'})}})})},{rootMargin:'-140px 0px -70% 0px'});
   document.querySelectorAll('.cs').forEach(s=>spyObs.observe(s))}
 
 /* ---------- pedido ---------- */
