@@ -415,6 +415,7 @@ const SAMPLE = {"settings": {"main": {"name": "B Lounge-Bar", "nif": "", "addres
 const A={};
 const COLS=['products','tables','kitchen','sales','staff','shifts','customers','cash','settings','reservas'];
 const S={}; COLS.forEach(c=>S[c]={});
+function nrm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
 let db=null, mode='init', loaded=false, readOnly=false;
 const LS='blounge-tpv-v1';
 
@@ -688,7 +689,7 @@ VIEWS.comanda=()=>{
   if(!cs.length)return `<div class="ohead"><button class="back" data-act="back" aria-label="Volver a la sala">${I.back}</button><h1 class="view">${/^\d+$/.test(t.name)?'Mesa ':''}${esc(t.name)}</h1></div>`+emptyStart('La carta está vacía','Carga la carta de ejemplo o añade productos en Stock.');
   if(!ui.cat||(ui.cat!==ALLC&&!cs.includes(ui.cat)))ui.cat=ALLC;
   const h=cfg().happy;
-  const ps=products().slice().sort((a,b)=>(cs.indexOf(a.cat)-cs.indexOf(b.cat))||((a.order||0)-(b.order||0)));const q=(ui.q||'').toLowerCase().trim();
+  const ps=products().slice().sort((a,b)=>(cs.indexOf(a.cat)-cs.indexOf(b.cat))||((a.order||0)-(b.order||0)));const q=nrm(ui.q).trim();
   const items=t.items||[];
   const unsent=items.filter(i=>!i.sent).reduce((s,i)=>s+i.qty,0);
   const total=tTotal(t);
@@ -705,7 +706,7 @@ VIEWS.comanda=()=>{
     ${isBillar(t)?billarPanel(t):''}
     <div class="chips"><button class="chip ${ui.cat===ALLC?'on':''}" data-act="cat" data-c="${ALLC}">Todos (${ps.length})</button>${cs.map(c=>`<button class="chip ${ui.cat===c?'on':''}" data-act="cat" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <input class="inp search" id="pSearch" placeholder="Buscar en toda la carta…" value="${esc(ui.q||'')}" autocomplete="off" style="margin-top:10px">
-    <div class="prods" id="prodGrid">${ps.map((p,ix)=>{const hd=(ix===0||ps[ix-1].cat!==p.cat)?`<div class="pcat" data-cath ${(q||ui.cat!==ALLC)?'hidden':''}>${esc(p.cat)}</div>`:'';const out=p.active===false||(typeof p.stock==='number'&&p.stock<=0);const pr=priceFor(p);const pq=(p.name+' '+p.cat).toLowerCase();
+    <div class="prods" id="prodGrid">${ps.map((p,ix)=>{const hd=(ix===0||ps[ix-1].cat!==p.cat)?`<div class="pcat" data-cath ${(q||ui.cat!==ALLC)?'hidden':''}>${esc(p.cat)}</div>`:'';const out=p.active===false||(typeof p.stock==='number'&&p.stock<=0);const pr=priceFor(p);const pq=nrm(p.name+' '+p.cat+' '+(p.desc||''));
       return hd+`<button class="prod" data-act="add" data-id="${p.id}" data-cat="${esc(p.cat)}" data-q="${esc(pq)}" ${(q?!pq.includes(q):(ui.cat!==ALLC&&p.cat!==ui.cat))?'hidden':''} ${out?'disabled':''}><span class="ptop">${pic(p)}<span class="pn">${esc(p.name)}</span></span>
       ${out?'<span class="st">Agotado</span>':isLow(p)?`<span class="st">Quedan ${p.stock}</span>`:''}
       <span class="pp num">${fromPrice(p)?'<small class="muted" style="font-weight:600">desde</small> ':''}${eur(pr)}${pr!==p.price?`<s>${eur(p.price)}</s>`:''}</span></button>`}).join('')}</div>
@@ -855,6 +856,9 @@ VIEWS.caja=()=>{
   <div class="card" style="margin-top:12px"><h2 style="margin-top:0">Cierres de caja</h2>${lastCash?`<div class="list">${list('cash').sort((a,b)=>b.at-a.at).slice(0,10).map(c=>`<div class="li"><span class="ic">Z</span><span class="tx"><b>${dmy(c.at)} ${hhmm(c.at)} · ${esc(c.by||'')}</b><small>${c.fondo!=null?'Fondo '+eur(c.fondo)+' · ':''}Ventas ${eur(c.sales)} · esperado ${eur(c.expected)} · contado ${eur(c.counted)}</small></span><span class="vv" style="color:${Math.abs(c.diff)<0.01?'var(--free)':'var(--bill)'}">${c.diff>0?'+':''}${eur(c.diff)}</span></div>`).join('')}</div>`:'<p class="muted" style="margin:0">Aún no has hecho ningún cierre.</p>'}</div>`;
 };
 
+function isOut(p){return p.active===false||(typeof p.stock==='number'&&p.stock<=0)}
+function unsoldAll(){let n=0;products().forEach(p=>{if(isOut(p)){const o=Object.assign({},p,{active:true});if(typeof o.stock==='number'&&o.stock<=0)o.stock=null;delete o.id;put('products',p.id,o);n++}});return n}
+A['unsold-all']=el=>arm(el,()=>{const n=unsoldAll();toast(n+' productos vuelven a estar disponibles');render()});
 VIEWS.stock=()=>{
   const ps=products();
   if(!ps.length)return emptyStart('No hay productos','Carga la carta de ejemplo o crea tus productos uno a uno.')+'<button class="btn" data-act="prod-new">Nuevo producto</button>';
@@ -863,7 +867,7 @@ VIEWS.stock=()=>{
   const shown=ps.filter(p=>ui.stockCat==='Todas'||(ui.stockCat==='Stock bajo'?isLow(p):p.cat===ui.stockCat));
   const h=cfg().happy;const low=ps.filter(isLow);
   return `<div class="vhead"><div><h1 class="view">Carta y stock</h1><div class="sub">${ps.length} productos · ${low.length} con stock bajo</div></div><div class="sp"></div>
-    <button class="btn" data-act="po" ${low.length?'':'disabled'}>Pedido de compra</button><button class="btn pri" data-act="prod-new">Nuevo producto</button></div>
+    ${ps.some(isOut)?`<button class="btn warn" data-act="unsold-all">Quitar agotados (${ps.filter(isOut).length})</button>`:''}    <button class="btn" data-act="po" ${low.length?'':'disabled'}>Pedido de compra</button><button class="btn pri" data-act="prod-new">Nuevo producto</button></div>
   <div class="card happy" style="margin-bottom:14px"><button class="switch ${h.on?'on':''}" data-act="happy" aria-label="Activar happy hour" aria-pressed="${h.on}"></button>
     <div style="flex:1;min-width:180px"><b>Happy hour</b><div class="muted" style="font-size:13px">−${h.pct}% en ${esc(h.cats.join(', ')||'ninguna categoría')}. Se aplica al añadir productos a una mesa.</div></div>
     <button class="btn sm" data-act="happy-edit">Ajustar</button></div>
@@ -895,7 +899,7 @@ VIEWS.clientes=()=>{
   const cs=list('customers').sort((a,b)=>(b.points||0)-(a.points||0));
   return `<div class="vhead"><div><h1 class="view">Clientes y fidelización</h1><div class="sub">1 punto por cada euro cobrado. Guarda sus preferencias para servirles «lo de siempre».</div></div><div class="sp"></div><button class="btn pri" data-act="cust-new">Nuevo cliente</button></div>
   ${cs.length?`<input class="inp" id="custQ" placeholder="Buscar por nombre o teléfono" style="margin-bottom:10px" autocomplete="off">
-  <div class="card" style="padding:4px 12px"><div class="list" id="custList">${cs.map(c=>`<button class="li" data-act="cust-edit" data-id="${c.id}" data-q="${esc((c.name+' '+(c.phone||'')).toLowerCase())}"><span class="ic">${ini(c.name)}</span><span class="tx"><b>${esc(c.name)}</b><small>${esc(c.phone||'Sin teléfono')}${c.notes?' · '+esc(c.notes):''} · ${c.visits||0} visitas · ${eur(c.spent||0)}</small></span><span class="vv" style="color:var(--gold)">${c.points||0} pts</span></button>`).join('')}</div></div>`
+  <div class="card" style="padding:4px 12px"><div class="list" id="custList">${cs.map(c=>`<button class="li" data-act="cust-edit" data-id="${c.id}" data-q="${esc(nrm(c.name+' '+(c.phone||'')))}"><span class="ic">${ini(c.name)}</span><span class="tx"><b>${esc(c.name)}</b><small>${esc(c.phone||'Sin teléfono')}${c.notes?' · '+esc(c.notes):''} · ${c.visits||0} visitas · ${eur(c.spent||0)}</small></span><span class="vv" style="color:var(--gold)">${c.points||0} pts</span></button>`).join('')}</div></div>`
   :'<div class="empty"><h3>Aún no hay clientes</h3><p>Crea fichas para tus habituales y súmales puntos al cobrar.</p></div>'}`;
 };
 
@@ -962,12 +966,12 @@ VIEWS.cliente=()=>{
 function clCarta(){
   const cs=cats();if(!cs.length)return '<p class="muted">La carta no está disponible ahora mismo.</p>';
   if(!cl.cat||!cs.includes(cl.cat))cl.cat=cs[0];
-  const q=(cl.q||'').toLowerCase().trim();const h=cfg().happy;const cartN=cl.cart.reduce((s,i)=>s+i.qty,0);
+  const q=nrm(cl.q).trim();const h=cfg().happy;const cartN=cl.cart.reduce((s,i)=>s+i.qty,0);
   return `<div class="chips">${cs.map(c=>`<button class="chip ${cl.cat===c&&!q?'on':''}" data-act="cl-cat" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
   <input class="inp search" id="cSearch" placeholder="Buscar: mojito, alitas, cachimba…" value="${esc(cl.q)}" autocomplete="off" style="margin-top:10px">
   ${h.on?`<p class="pill cliep" style="margin:12px 0 0;font-size:13px;padding:6px 12px">Happy hour: −${h.pct}% en ${esc(h.cats.join(', '))}</p>`:''}
   <h2 class="csec" id="cSecTitle">${q?'Resultados':esc(cl.cat)}</h2>
-  <div class="cgrid" id="cGrid">${products().map(p=>{const out=p.active===false||(typeof p.stock==='number'&&p.stock<=0);const pr=priceFor(p);const inC=hasOpts(p)?null:cl.cart.find(i=>i.pid===p.id);const nOpt=hasOpts(p)?cl.cart.filter(i=>i.pid===p.id).reduce((s,i)=>s+i.qty,0):0;const pq=(p.name+' '+p.cat+' '+(p.desc||'')).toLowerCase();
+  <div class="cgrid" id="cGrid">${products().map(p=>{const out=p.active===false||(typeof p.stock==='number'&&p.stock<=0);const pr=priceFor(p);const inC=hasOpts(p)?null:cl.cart.find(i=>i.pid===p.id);const nOpt=hasOpts(p)?cl.cart.filter(i=>i.pid===p.id).reduce((s,i)=>s+i.qty,0):0;const pq=nrm(p.name+' '+p.cat+' '+(p.desc||''));
     return `<div class="citem ${out?'off':''}" data-cat="${esc(p.cat)}" data-q="${esc(pq)}" ${(q?!pq.includes(q):p.cat!==cl.cat)?'hidden':''}>${pic(p)}<div class="ctx"><b>${esc(p.name)}</b>${p.desc?`<p>${esc(p.desc)}</p>`:''}</div>
       <div class="cside"><span class="cpr" ${p.price>0?'':'hidden'}>${fromPrice(p)?'<small class="muted" style="font-weight:600">desde</small> ':''}${pr!==p.price?`<s>${eur(p.price)}</s>`:''}${eur(pr)}</span>${out?'<small class="muted">Agotado</small>':inC?`<div class="qty"><button data-act="cl-qty" data-k="${inC.k}" data-d="-1" aria-label="Quitar uno">−</button><span>${inC.qty}</span><button data-act="cl-qty" data-k="${inC.k}" data-d="1" aria-label="Añadir uno">+</button></div>`:`<button class="cadd" data-act="cl-add" data-id="${p.id}" aria-label="Añadir ${esc(p.name)}">+</button>${nOpt?`<small class="muted">${nOpt} en tu pedido</small>`:''}`}</div></div>`}).join('')}</div>
   ${cartN?`<button class="cbar" data-act="cl-tab" data-t="pedido"><span><b style="margin:0;font-size:15px">Ver mi pedido</b><br><small>${cartN} ${cartN===1?'producto':'productos'} sin enviar</small></span><b>${eur(cartTotal())}</b></button>`:''}`;
@@ -1194,9 +1198,13 @@ let tkFix=false;
 function fixTicket(){if(tkFix||!loaded||readOnly)return;const m=S.settings.main;if(!m)return;tkFix=true;if(m.tk1211)return;
   const d={nif:'X4647023B',address:'C. Van Gogh 6, 45224 Seseña (Toledo)',phone:'614 26 17 84',ig:'@bluelounge_bar',foot:'GRACIAS POR SU VISITA'};
   const o=Object.assign({},S.settings.main,{tk1211:true});Object.keys(d).forEach(k=>{if(!o[k])o[k]=d[k]});put('settings','main',o)}
+/* ---------- 11/12: quitar "Agotado" a todos los productos (una vez) ---------- */
+let agFix=false;
+function fixAgotados(){if(agFix||!loaded||readOnly)return;const m=S.settings.main;if(!m)return;agFix=true;if(m.agot1211)return;
+  unsoldAll();put('settings','main',Object.assign({},S.settings.main,{agot1211:true}))}
 /* ---------- impresión automática de comandas y aviso de cancelaciones ---------- */
 const kPrinted=new Set();let kInit=false;const kcSeen=new Set();
-function watchPrint(){if(!loaded||kiosk())return;fixBillar();fixCarta();fixTicket();
+function watchPrint(){if(!loaded||kiosk())return;fixBillar();fixCarta();fixTicket();fixAgotados();
   list('kitchen').forEach(k=>{if(kPrinted.has(k.id))return;kPrinted.add(k.id);if(kInit&&k.status==='new'&&lsGet('blounge-kprint-'+k.station,false))setTimeout(()=>printKitchen(k.id),300)});
   tables().forEach(t=>{if(t.kcancel){const key=t.id+':'+t.kcancel.at;if(!kcSeen.has(key)){kcSeen.add(key);if(kInit&&now()-t.kcancel.at<120000){beep('res');toast('⚠️ '+tLabel(t)+': '+t.kcancel.txt)}}}});
   kInit=true}
@@ -1412,9 +1420,9 @@ async function uploadPhoto(inp){
 A['photo-del']=el=>arm(el,()=>{const p=S.products[el.dataset.id];if(!p)return;const old=p.photo;const n=Object.assign({},p);delete n.photo;put('products',p.id,n);if(assetsNS&&old)assetsNS.delete(old).catch(()=>{});closeModal();render();toast('Foto quitada')});
 document.addEventListener('input',e=>{
   if(e.target.id==='pay-given'&&pay){pay.given=e.target.value;const c=payCalc();const g=parseFloat(pay.given.replace(',','.'))||0;const ch=$('#pay-change');if(ch)ch.textContent=eur(Math.max(0,g-c.charge))}
-  if(e.target.id==='pSearch'){ui.q=e.target.value;const q=ui.q.toLowerCase().trim();document.querySelectorAll('#prodGrid [data-q]').forEach(b=>b.hidden=q?!b.dataset.q.includes(q):(ui.cat!==ALLC&&b.dataset.cat!==ui.cat));document.querySelectorAll('#prodGrid [data-cath]').forEach(h=>h.hidden=!!q||ui.cat!==ALLC)}
-  if(e.target.id==='cSearch'){cl.q=e.target.value;const q=cl.q.toLowerCase().trim();document.querySelectorAll('#cGrid [data-q]').forEach(b=>b.hidden=q?!b.dataset.q.includes(q):b.dataset.cat!==cl.cat);const h=$('#cSecTitle');if(h)h.textContent=q?'Resultados':cl.cat}
-  if(e.target.id==='custQ'){const q=e.target.value.toLowerCase().trim();document.querySelectorAll('#custList [data-q]').forEach(r=>r.hidden=!!q&&!r.dataset.q.includes(q))}
+  if(e.target.id==='pSearch'){ui.q=e.target.value;const q=nrm(ui.q).trim();document.querySelectorAll('#prodGrid [data-q]').forEach(b=>b.hidden=q?!b.dataset.q.includes(q):(ui.cat!==ALLC&&b.dataset.cat!==ui.cat));document.querySelectorAll('#prodGrid [data-cath]').forEach(h=>h.hidden=!!q||ui.cat!==ALLC)}
+  if(e.target.id==='cSearch'){cl.q=e.target.value;const q=nrm(cl.q).trim();document.querySelectorAll('#cGrid [data-q]').forEach(b=>b.hidden=q?!b.dataset.q.includes(q):b.dataset.cat!==cl.cat);const h=$('#cSecTitle');if(h)h.textContent=q?'Resultados':cl.cat}
+  if(e.target.id==='custQ'){const q=nrm(e.target.value).trim();document.querySelectorAll('#custList [data-q]').forEach(r=>r.hidden=!!q&&!r.dataset.q.includes(q))}
 });
 
 const ALLC='__todos';
