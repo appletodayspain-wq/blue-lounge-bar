@@ -85,6 +85,13 @@ a.ic{text-decoration:none;transition:transform .2s,filter .2s}a.ic:hover{transfo
 @media(max-width:380px){.logo b{font-size:18px}.logo{gap:7px}}
 @media(max-width:360px){.logo b{display:none}}
 @media(max-width:420px){.logo b{font-size:21px}.logo img{width:38px;height:38px}.bar{gap:6px}.ib{width:40px;height:40px}}
+/* menú móvil (mismo que la web) */
+.drawer-nav{position:fixed;inset:0;z-index:60;background:rgba(4,7,26,.97);color:#fff;display:flex;flex-direction:column;padding:90px var(--gxr) 30px var(--gx);gap:6px;overflow-y:auto}
+.drawer-nav a{font:900 44px/1.1 var(--fd);text-transform:uppercase;text-decoration:none;color:#fff}
+.drawer-nav a:hover{color:var(--neon)}
+.drawer-nav .x{position:absolute;top:18px;right:var(--gxr);width:48px;height:48px;border:1px solid var(--line);font-size:22px;color:#fff}
+.drawer-nav a.dgo{font:800 15px var(--fb,system-ui),sans-serif;letter-spacing:.1em;display:inline-flex;align-items:center;gap:10px;margin-top:14px;color:#cfe0ff}
+.drawer-nav .soc{display:flex;gap:12px;margin-top:18px}.drawer-nav .soc a{font:inherit;width:46px;height:46px}
 /* banda de mesa */
 .mesa{background:var(--price);color:#fff;font-weight:700;font-size:14px}
 .mesa .wrap{display:flex;gap:10px;align-items:center;min-height:40px;padding-block:6px}
