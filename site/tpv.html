@@ -87,6 +87,17 @@ h2{font:700 13px/1.2 var(--fu);text-transform:uppercase;letter-spacing:.09em;col
 .vhead .sp{flex:1}
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
+.chwrap{position:relative}
+.tbl .tbh{min-width:0;flex-wrap:wrap}.tbl .nm{min-width:0;overflow-wrap:anywhere}.tbl .nm.long{font-size:20px;line-height:1.15;white-space:normal!important}
+.chips{scroll-behavior:smooth;user-select:none;-webkit-user-select:none}
+.chips.drag{scroll-behavior:auto;cursor:grabbing}
+.chips.drag *{pointer-events:none}
+@media (pointer:fine){.chips{scrollbar-width:thin;scrollbar-color:rgba(120,150,255,.55) transparent;padding-bottom:8px;cursor:grab}.chips::-webkit-scrollbar{display:block;height:8px}.chips::-webkit-scrollbar-thumb{background:rgba(120,150,255,.55);border-radius:8px}}
+.chips.more-r{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 70px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 70px),transparent)}
+.chips.more-l{-webkit-mask-image:linear-gradient(90deg,transparent,#000 70px);mask-image:linear-gradient(90deg,transparent,#000 70px)}
+.chips.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 70px,#000 calc(100% - 70px),transparent);mask-image:linear-gradient(90deg,transparent,#000 70px,#000 calc(100% - 70px),transparent)}
+.charr{position:absolute;top:50%;transform:translateY(-60%);z-index:3;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--card,#17205a);color:var(--fg,#fff);font:800 20px/1 system-ui;display:grid;place-items:center;box-shadow:0 6px 16px rgba(0,0,0,.4);cursor:pointer}
+.charr.l{left:-6px}.charr.r{right:-6px}
 .chip{flex:none;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-weight:600;font-size:13px;color:var(--muted);white-space:nowrap}
 .chip.on{background:var(--royal);border-color:var(--royal);color:#fff}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:12px;font-weight:700;background:var(--panel-2);border:1px solid var(--line);white-space:nowrap}
@@ -416,6 +427,10 @@ const A={};
 const COLS=['products','tables','kitchen','sales','staff','shifts','customers','cash','settings','reservas'];
 const S={}; COLS.forEach(c=>S[c]={});
 function nrm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
+const FQ={};
+function fq(k){return nrm(FQ[k]||'').trim()}
+function fm(k,txt){const q=fq(k);return !q||nrm(txt).includes(q)}
+function fsBox(k,ph,st){return `<input class="inp search fsb" type="search" id="fs-${k}" data-fs="${k}" placeholder="🔍 ${ph}" value="${esc(FQ[k]||'')}" autocomplete="off" style="${st||'margin-bottom:12px'}">`}
 let db=null, mode='init', loaded=false, readOnly=false;
 const LS='blounge-tpv-v1';
 
@@ -570,13 +585,26 @@ function renderNav(){
   const cur=ui.view==='comanda'?'sala':(['personal','clientes','ajustes','qr'].includes(ui.view)&&innerWidth<900?'mas':ui.view==='qr'?'ajustes':ui.view);
   $('#nav').innerHTML=items.filter(([v])=>canView(v)).map(([v,l,ic,b,cl])=>`<button class="${cl} ${cur===v?'on':''}" data-act="nav" data-v="${v}" aria-label="${l}">${ic}<span>${l}</span>${b?`<span class="badge">${b}</span>`:''}</button>`).join('');
 }
+/* ---------- filas de categorías desplazables: rueda, arrastrar con ratón y flechas ---------- */
+function chipsEdge(x){const max=x.scrollWidth-x.clientWidth-2;x.classList.toggle('more-l',x.scrollLeft>2);x.classList.toggle('more-r',x.scrollLeft<max);
+  let w=x.parentElement;if(!w)return;if(!w.classList.contains('chwrap')){const d=document.createElement('div');d.className='chwrap';d.style.cssText=x.getAttribute('style')||'';x.removeAttribute('style');x.parentNode.insertBefore(d,x);d.appendChild(x);w=d}
+  [['l',x.scrollLeft>2],['r',x.scrollLeft<max]].forEach(([s,on])=>{let b=w.querySelector(':scope>.charr.'+s);if(on&&!b){b=document.createElement('button');b.type='button';b.className='charr '+s;b.setAttribute('aria-label',s==='l'?'Ver categorías anteriores':'Ver más categorías');b.textContent=s==='l'?'‹':'›';b.onclick=()=>{x.scrollBy({left:(s==='l'?-1:1)*Math.max(200,x.clientWidth*.7)})};w.appendChild(b)}else if(!on&&b)b.remove()})}
+document.addEventListener('scroll',e=>{const x=e.target;if(x&&x.classList&&x.classList.contains('chips'))chipsEdge(x)},true);
+window.addEventListener('resize',()=>document.querySelectorAll('#main .chips').forEach(chipsEdge));
+document.addEventListener('wheel',e=>{const x=e.target.closest&&e.target.closest('.chips');if(!x||x.scrollWidth<=x.clientWidth)return;const d=Math.abs(e.deltaY)>Math.abs(e.deltaX)?e.deltaY:e.deltaX;if(!d)return;e.preventDefault();x.style.scrollBehavior='auto';x.scrollLeft+=d;x.style.scrollBehavior=''},{passive:false});
+let chDrag=null;
+document.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'||e.button!==0)return;const x=e.target.closest&&e.target.closest('.chips');if(!x||x.scrollWidth<=x.clientWidth)return;chDrag={x,sx:e.clientX,sl:x.scrollLeft,moved:false}});
+document.addEventListener('pointermove',e=>{if(!chDrag)return;const dx=e.clientX-chDrag.sx;if(!chDrag.moved&&Math.abs(dx)>6){chDrag.moved=true;chDrag.x.classList.add('drag')}if(chDrag.moved)chDrag.x.scrollLeft=chDrag.sl-dx});
+document.addEventListener('pointerup',()=>{if(!chDrag)return;const d=chDrag;chDrag=null;if(d.moved){d.x.classList.remove('drag');const stop=ev=>{ev.stopPropagation();ev.preventDefault()};document.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>document.removeEventListener('click',stop,{capture:true}),50)}});
 function render(){
   const ae=document.activeElement,fid=ae&&ae.id&&ae.tagName==='INPUT'&&$('#main').contains(ae)?ae.id:null,sel=fid?[ae.selectionStart,ae.selectionEnd]:null;
   const k=loaded&&kiosk();
   document.body.classList.toggle('kiosk',!!k);
   renderHeader();renderNav();
   const v=k?VIEWS.cliente:(needGate()?VIEWS.abrircaja:(canView(ui.view)?(VIEWS[ui.view]||VIEWS.sala):VIEWS.noperm));
+  const chSL=[...document.querySelectorAll('#main .chips')].map(x=>x.scrollLeft),chV=ui.view;
   $('#main').innerHTML=loaded?v():'<div class="empty"><h3>Abriendo el TPV…</h3><p>Cargando mesas, carta y ventas.</p></div>';
+  document.querySelectorAll('#main .chips').forEach((x,i)=>{chipsEdge(x);if(chV===ui.view&&chSL[i]){x.style.scrollBehavior='auto';x.scrollLeft=chSL[i];x.style.scrollBehavior=''}chipsEdge(x)});
   if(fid){const e=document.getElementById(fid);if(e){e.focus();try{e.setSelectionRange(sel[0],sel[1])}catch(x){}}}
 }
 
@@ -656,9 +684,10 @@ const emptyStart=(t,p)=>`<div class="empty"><h3>${t}</h3><p>${p}</p><div class="
 VIEWS.sala=()=>{
   const ts=tables();
   if(!ts.length)return emptyStart('Tu sala está vacía','Empieza con una sala, terraza y barra de ejemplo y una carta de bar típica. Después podrás cambiar nombres, precios y mesas.');
-  const zones=['Todas',...new Set(ts.map(t=>t.zone||'Sala'))];
+  const isWeb=t=>!!t.pickup||(t.zone||'')==='Para recoger';
+  const zones=['Todas',...new Set(ts.map(t=>t.zone||'Sala'))];if(ts.some(isWeb)&&!zones.includes('Mostrador'))zones.push('Mostrador');
   if(!zones.includes(ui.zone))ui.zone='Todas';
-  const shown=ts.filter(t=>ui.zone==='Todas'||(t.zone||'Sala')===ui.zone);
+  const shown=ts.filter(t=>(fq('sala')||ui.zone==='Todas'||(t.zone||'Sala')===ui.zone||(ui.zone==='Mostrador'&&isWeb(t)))&&fm('sala',[t.name,'mesa '+t.name,t.zone,t.waiter,t.customerId&&S.customers[t.customerId]?S.customers[t.customerId].name:'',(t.items||[]).map(i=>i.name).join(' ')].join(' ')));
   const open=ts.filter(t=>tStatus(t)!=='free');
   const today=salesFrom(dayStart()).reduce((s,x)=>s+x.total,0);
   return `<div class="vhead"><div><h1 class="view">Sala</h1><div class="sub">${new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})} · atiende ${esc(meName())}</div></div><div class="sp"></div><button class="btn pri qsale" data-act="quick-sale">⚡ Venta rápida</button></div>
@@ -669,10 +698,12 @@ VIEWS.sala=()=>{
     <div class="kpi"><div class="l">Cobrado hoy</div><div class="v gold num">${eur(today)}</div></div>
   </div>
   ${billarAlarmStrip()}${readyStrip()}${webStrip()}
-  <div class="chips" style="margin-bottom:14px">${zones.map(z=>`<button class="chip ${ui.zone===z?'on':''}" data-act="zone" data-z="${esc(z)}">${esc(z)}</button>`).join('')}</div>
+  <div class="chips" style="margin-bottom:10px">${zones.map(z=>{const nw=z==='Mostrador'?ts.filter(t=>isWeb(t)&&tStatus(t)!=='free').length:0;return `<button class="chip ${ui.zone===z?'on':''}" data-act="zone" data-z="${esc(z)}">${esc(z)}${nw?` <span class="pill blue" style="margin-left:4px;padding:1px 7px">🌐 ${nw}</span>`:''}</button>`}).join('')}</div>
+  ${fsBox('sala','Buscar mesa, camarero, cliente o producto en mesa…')}${shown.length?'':'<div class="empty"><h3>Sin resultados</h3></div>'}
   <div class="tables">${shown.map(t=>{const st=tStatus(t);const n=(t.items||[]).reduce((s,i)=>s+i.qty,0);
     return `<button class="tbl ${st} ${(t.zone||'')==='Barra'?'barra':''} ${isBillar(t)?'billar':''}" data-act="open-table" data-id="${t.id}">
-      <span class="row tbh"><span class="nm">${esc(t.name)}</span><span class="pill ${st}">${STATUS[st]}</span></span>
+      <span class="row tbh"><span class="nm ${String(t.name).length>8?'long':''}">${esc(t.name)}</span><span class="pill ${st}">${STATUS[st]}</span></span>
+      ${isWeb(t)?'<span class="row" style="gap:6px"><span class="pill blue">🌐 Pedido web</span></span>':''}
       ${t.call||(t.items||[]).some(i=>i.by==='cliente'&&!i.sent)?`<span class="row" style="gap:6px;flex-wrap:wrap">${t.call?'<span class="pill callp">Llama al camarero</span>':''}${(t.items||[]).some(i=>i.by==='cliente'&&!i.sent)?'<span class="pill cliep">Pedido del cliente</span>':''}</span>`:''}
       <span class="meta">${esc(t.zone||'Sala')} · ${t.guests?t.guests+' pers.':(t.seats||0)+' plazas'}${st!=='free'?' · '+fmtMin(mins(t.openedAt)):''}</span>
       ${isBillar(t)&&t.timerStart?poolSVG(t,false):''}
@@ -788,7 +819,7 @@ function billarPanel(t){
 }
 
 VIEWS.cocina=()=>{
-  const ks=list('kitchen').filter(k=>k.station===ui.kds).sort((a,b)=>a.at-b.at);
+  const ks=list('kitchen').filter(k=>k.station===ui.kds&&fm('cocina',['mesa '+k.table,k.by,(k.items||[]).map(i=>i.name+' '+(i.note||'')).join(' ')].join(' '))).sort((a,b)=>a.at-b.at);
   const col=(s,l)=>{const arr=ks.filter(k=>k.status===s);return `<div class="kcol"><h2>${l} <span class="pill blue">${arr.length}</span></h2>${arr.length?arr.map(k=>{const m=mins(k.at);
     return `<div class="kt ${s!=='ready'?(m>=25?'late':m>=15?'warn':''):''}"><div class="kh"><b>Mesa ${esc(k.table)}</b><span class="tm">${fmtMin(m)}</span></div>
     <ul>${k.items.map(i=>`<li><b>${i.qty}×</b><span>${esc(i.name)}${i.note?`<small>${esc(i.note)}</small>`:''}</span></li>`).join('')}</ul>
@@ -796,6 +827,7 @@ VIEWS.cocina=()=>{
   return `<div class="vhead"><div><h1 class="view">${ui.kds==='cocina'?'Monitor de cocina':'Monitor de barra'}</h1><div class="sub">Las comandas llegan al pulsar «Enviar» en una mesa.</div></div><div class="sp"></div>
     <div class="seg" style="min-width:220px"><button class="${ui.kds==='cocina'?'on':''}" data-act="kds" data-s="cocina">Cocina</button><button class="${ui.kds==='barra'?'on':''}" data-act="kds" data-s="barra">Barra</button></div></div>
   <button class="sel-line ${lsGet('blounge-kprint-'+ui.kds,false)?'on':''}" data-act="kprint-auto" data-s="${ui.kds}" style="max-width:520px;margin-bottom:14px"><span class="ck"></span><span class="sp">🖨️ Imprimir automáticamente las comandas nuevas de ${ui.kds==='cocina'?'cocina':'barra'} en este aparato</span></button>
+  ${fsBox('cocina','Buscar mesa o producto en las comandas…','max-width:520px;margin-bottom:12px')}
   <div class="kds">${col('new','Nuevo')}${col('prep','En preparación')}${col('ready','Listo para servir')}</div>`;
 };
 
@@ -816,7 +848,7 @@ function barChart(vals,labels,hiIdx){
 VIEWS.caja=()=>{
   const from=periodStart();
   const ss=salesFrom(from).sort((a,b)=>b.at-a.at);
-  const allP=list('sales').filter(s=>s.at>=from).sort((a,b)=>b.at-a.at);
+  const tq=fq('tickets');const allP=list('sales').filter(s=>(tq?true:s.at>=from)&&fm('tickets',[s.no,'mesa '+s.table,s.staff,s.method,s.void?'anulado':'',String(s.total).replace('.',','),dmy(s.at),(s.items||[]).map(i=>i.name).join(' ')].join(' '))).sort((a,b)=>b.at-a.at);
   const tot=ss.reduce((s,x)=>s+x.total,0), tips=ss.reduce((s,x)=>s+(x.tip||0),0);
   let vals=[],labels=[],hi=-1;
   if(ui.period==='hoy'){
@@ -850,7 +882,7 @@ VIEWS.caja=()=>{
     <div class="card"><h2 style="margin-top:0">Por forma de pago</h2><div class="list">${[['efectivo','Efectivo','€'],['tarjeta','Tarjeta','TJ'],['bizum','Bizum','BZ']].map(([k,l,ic])=>`<div class="li"><span class="ic">${ic}</span><span class="tx"><b>${l}</b><small>${ss.filter(s=>s.method===k).length} tickets</small></span><span class="vv">${eur(byM[k]||0)}</span></div>`).join('')}</div>
       <h2>Por camarero</h2><div class="list">${Object.keys(bySt).length?Object.entries(bySt).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<div class="li"><span class="ic">${ini(n)}</span><span class="tx"><b>${esc(n)}</b></span><span class="vv">${eur(v)}</span></div>`).join(''):'<p class="muted" style="margin:0">Sin ventas.</p>'}</div></div>
   </div>
-  <div class="card" style="margin-top:12px"><h2 style="margin-top:0">Tickets ${ui.period==='hoy'?'de hoy':'del periodo'}</h2>
+  <div class="card" style="margin-top:12px"><h2 style="margin-top:0">${tq?'Tickets encontrados ('+allP.length+')':'Tickets '+(ui.period==='hoy'?'de hoy':'del periodo')}</h2>${fsBox('tickets','Buscar ticket: nº, mesa, camarero, producto, importe, fecha…')}
     ${allP.length?`<div class="list">${allP.slice(0,60).map(s=>`<button class="li ${s.void?'void':''}" data-act="ticket" data-id="${s.id}"><span class="ic">${esc(String(s.table).slice(0,3))}</span><span class="tx"><b>${s.void?'Anulado · ':''}Mesa ${esc(s.table)} · Nº ${esc(s.no)}</b><small>${dmy(s.at)} ${hhmm(s.at)} · ${esc(s.method)} · ${esc(s.staff||'')}</small></span><span class="vv">${eur(s.total+(s.tip||0))}</span></button>`).join('')}</div>`:'<p class="muted" style="margin:0">Todavía no hay tickets. Cobra una mesa y aparecerá aquí.</p>'}
   </div>
   <div class="card" style="margin-top:12px"><h2 style="margin-top:0">Cierres de caja</h2>${lastCash?`<div class="list">${list('cash').sort((a,b)=>b.at-a.at).slice(0,10).map(c=>`<div class="li"><span class="ic">Z</span><span class="tx"><b>${dmy(c.at)} ${hhmm(c.at)} · ${esc(c.by||'')}</b><small>${c.fondo!=null?'Fondo '+eur(c.fondo)+' · ':''}Ventas ${eur(c.sales)} · esperado ${eur(c.expected)} · contado ${eur(c.counted)}</small></span><span class="vv" style="color:${Math.abs(c.diff)<0.01?'var(--free)':'var(--bill)'}">${c.diff>0?'+':''}${eur(c.diff)}</span></div>`).join('')}</div>`:'<p class="muted" style="margin:0">Aún no has hecho ningún cierre.</p>'}</div>`;
@@ -864,7 +896,7 @@ VIEWS.stock=()=>{
   if(!ps.length)return emptyStart('No hay productos','Carga la carta de ejemplo o crea tus productos uno a uno.')+'<button class="btn" data-act="prod-new">Nuevo producto</button>';
   const cs=['Todas','Stock bajo',...cats()];
   if(!cs.includes(ui.stockCat))ui.stockCat='Todas';
-  const shown=ps.filter(p=>ui.stockCat==='Todas'||(ui.stockCat==='Stock bajo'?isLow(p):p.cat===ui.stockCat));
+  const sq=fq('stock');const shown=ps.filter(p=>(sq||ui.stockCat==='Todas'||(ui.stockCat==='Stock bajo'?isLow(p):p.cat===ui.stockCat))&&fm('stock',[p.name,p.cat,p.station,p.desc||''].join(' ')));
   const h=cfg().happy;const low=ps.filter(isLow);
   return `<div class="vhead"><div><h1 class="view">Carta y stock</h1><div class="sub">${ps.length} productos · ${low.length} con stock bajo</div></div><div class="sp"></div>
     ${ps.some(isOut)?`<button class="btn warn" data-act="unsold-all">Quitar agotados (${ps.filter(isOut).length})</button>`:''}    <button class="btn" data-act="po" ${low.length?'':'disabled'}>Pedido de compra</button><button class="btn pri" data-act="prod-new">Nuevo producto</button></div>
@@ -872,6 +904,7 @@ VIEWS.stock=()=>{
     <div style="flex:1;min-width:180px"><b>Happy hour</b><div class="muted" style="font-size:13px">−${h.pct}% en ${esc(h.cats.join(', ')||'ninguna categoría')}. Se aplica al añadir productos a una mesa.</div></div>
     <button class="btn sm" data-act="happy-edit">Ajustar</button></div>
   <div class="chips" style="margin-bottom:10px">${cs.map(c=>`<button class="chip ${ui.stockCat===c?'on':''}" data-act="stockcat" data-c="${esc(c)}">${esc(c)}${c==='Stock bajo'&&low.length?' · '+low.length:''}</button>`).join('')}</div>
+  ${fsBox('stock','Buscar producto en toda la carta…')}${sq?`<div class="muted" style="margin:-4px 0 8px;font-size:13px">${shown.length} resultado${shown.length===1?'':'s'} en toda la carta</div>`:''}
   <div class="card tablewrap" style="padding:4px 10px"><table class="t"><thead><tr><th>Producto</th><th>Destino</th><th class="r">Precio</th><th class="r">Stock</th><th class="r">Estado</th></tr></thead><tbody>
   ${shown.map(p=>`<tr><td><button data-act="prod-edit" data-id="${p.id}" class="row" style="text-align:left;font-weight:600;gap:10px">${pic(p)}<span>${esc(p.name)}<br><small class="muted" style="font-weight:500">${esc(p.cat||'')}</small></span></button></td>
     <td class="muted">${p.station==='cocina'?'Cocina':p.station==='barra'?'Barra':'—'}</td>
@@ -883,11 +916,12 @@ VIEWS.stock=()=>{
 
 function hoursOf(stId,from){return list('shifts').filter(s=>s.staff===stId&&(s.out||now())>from).reduce((h,s)=>h+((s.out||now())-Math.max(s.in,from))/36e5,0)}
 VIEWS.personal=()=>{
-  const st=list('staff').sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  const st=list('staff').filter(p=>fm('personal',[p.name,p.role||''].join(' '))).sort((a,b)=>a.name.localeCompare(b.name,'es'));
   const d0=dayStart();const w=new Date(d0);w.setDate(w.getDate()-((w.getDay()+6)%7));const w0=w.getTime();
   const sh=list('shifts').filter(s=>(s.out||now())>=d0).sort((a,b)=>b.in-a.in);
   return `<div class="vhead"><div><h1 class="view">Personal</h1><div class="sub">Fichaje, horas, ventas por persona, roles y permisos.</div></div><div class="sp"></div><button class="btn pri" data-act="staff-new">Nuevo empleado</button></div>
   ${protectedMode()?'':`<div class="card" style="margin-bottom:14px;border-color:rgba(242,169,59,.5)"><b>Permisos desactivados</b><p class="muted" style="margin:4px 0 0;font-size:14px">Ahora mismo todos pueden hacerlo todo. Edita tu ficha, ponte el rol <b>Administrador</b> con un PIN y los permisos empezarán a aplicarse.</p></div>`}
+  ${list('staff').length>0?fsBox('personal','Buscar empleado…'):''}
   ${st.length?`<div class="tables" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${st.map(p=>{const on=p.onShift&&S.shifts[p.onShift];const sales=salesFrom(d0).filter(s=>s.staffId===p.id).reduce((q,s)=>q+s.total,0);
     return `<div class="card stack"><div class="row"><span class="av" style="width:40px;height:40px;font-size:14px">${ini(p.name)}</span><div style="min-width:0;flex:1"><b>${esc(p.name)}</b><div class="muted" style="font-size:13px">${esc(p.role||'')}${p.pin?' · con PIN':' · sin PIN'}</div><span class="pill ${rolOf(p)==='admin'?'open':'blue'}" style="margin-top:4px">${ROLES[rolOf(p)].n}${Array.isArray(p.perms)&&p.perms.join()!==ROLES[rolOf(p)].p.join()?' · personalizado':''}</span></div><span class="pill ${on?'free':'blue'}">${on?'Trabajando':'Fuera'}</span></div>
     <div class="row muted num" style="font-size:13px;justify-content:space-between"><span>Hoy ${hoursOf(p.id,d0).toFixed(1)} h</span><span>Semana ${hoursOf(p.id,w0).toFixed(1)} h</span><span>${eur(sales)}</span></div>
@@ -1122,11 +1156,12 @@ VIEWS.agenda=()=>{
   const pend=all.filter(r=>r.status==='pendiente');
   const F={pendientes:r=>r.status==='pendiente',hoy:r=>r.date===today,manana:r=>r.date===tom,proximas:r=>r.date>=today&&r.date<=wk,todas:r=>true,pasadas:r=>r.date<today};
   const L={pendientes:`Por confirmar${pend.length?' ('+pend.length+')':''}`,hoy:'Hoy',manana:'Mañana',proximas:'Próximos 7 días',todas:'Todas',pasadas:'Pasadas'};
-  let shown=all.filter(F[ui.ag]);if(ui.ag==='pasadas')shown=shown.reverse();
+  const rq=fq('reservas');let shown=all.filter(r=>(rq?true:F[ui.ag](r))&&fm('reservas',[r.name,r.phone,r.notes||'',r.zone||'',r.date,fmtDay(r.date),r.time,(RST[r.status]||[r.status])[0]].join(' ')));if(ui.ag==='pasadas'||rq)shown=shown.reverse();
   const by={};shown.forEach(r=>(by[r.date]=by[r.date]||[]).push(r));
   const paxDay=d=>all.filter(r=>r.date===d&&!['cancelada','rechazada','novino'].includes(r.status)).reduce((s,r)=>s+(parseInt(r.pax)||0),0);
   return `<div class="vhead"><div><h1 class="view">Reservas</h1><div class="sub">Las reservas de la web llegan aquí al momento. Hoy: ${paxDay(today)} personas reservadas.</div></div><div class="sp"></div><button class="btn" data-act="res-print">🖨️ Imprimir</button><button class="btn pri" data-act="res-new">Nueva reserva</button></div>
   <div class="chips" style="margin-bottom:14px">${Object.keys(L).map(k=>`<button class="chip ${ui.ag===k?'on':''}" data-act="ag" data-k="${k}">${L[k]}</button>`).join('')}</div>
+  ${fsBox('reservas','Buscar reserva por nombre, teléfono, fecha o nota…')}
   ${shown.length?Object.entries(by).map(([d,rs])=>`<h2>${esc(fmtDay(d))} · ${paxDay(d)} pers.</h2><div class="resl">${rs.map(resCard).join('')}</div>`).join(''):`<div class="empty"><h3>No hay reservas aquí</h3><p>Cuando alguien reserve desde la web, aparecerá en esta agenda y sonará un aviso.</p></div>`}`;
 };
 function resCard(r){const [lbl,cl]=RST[r.status]||[r.status,'blue'];
@@ -1420,6 +1455,7 @@ async function uploadPhoto(inp){
 A['photo-del']=el=>arm(el,()=>{const p=S.products[el.dataset.id];if(!p)return;const old=p.photo;const n=Object.assign({},p);delete n.photo;put('products',p.id,n);if(assetsNS&&old)assetsNS.delete(old).catch(()=>{});closeModal();render();toast('Foto quitada')});
 document.addEventListener('input',e=>{
   if(e.target.id==='pay-given'&&pay){pay.given=e.target.value;const c=payCalc();const g=parseFloat(pay.given.replace(',','.'))||0;const ch=$('#pay-change');if(ch)ch.textContent=eur(Math.max(0,g-c.charge))}
+  if(e.target.dataset&&e.target.dataset.fs){FQ[e.target.dataset.fs]=e.target.value;render();return}
   if(e.target.id==='pSearch'){ui.q=e.target.value;const q=nrm(ui.q).trim();document.querySelectorAll('#prodGrid [data-q]').forEach(b=>b.hidden=q?!b.dataset.q.includes(q):(ui.cat!==ALLC&&b.dataset.cat!==ui.cat));document.querySelectorAll('#prodGrid [data-cath]').forEach(h=>h.hidden=!!q||ui.cat!==ALLC)}
   if(e.target.id==='cSearch'){cl.q=e.target.value;const q=nrm(cl.q).trim();document.querySelectorAll('#cGrid [data-q]').forEach(b=>b.hidden=q?!b.dataset.q.includes(q):b.dataset.cat!==cl.cat);const h=$('#cSecTitle');if(h)h.textContent=q?'Resultados':cl.cat}
   if(e.target.id==='custQ'){const q=nrm(e.target.value).trim();document.querySelectorAll('#custList [data-q]').forEach(r=>r.hidden=!!q&&!r.dataset.q.includes(q))}
