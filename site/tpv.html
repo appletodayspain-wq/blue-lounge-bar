@@ -88,6 +88,11 @@ h2{font:700 13px/1.2 var(--fu);text-transform:uppercase;letter-spacing:.09em;col
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .chwrap{position:relative}
+.otag{display:flex;flex-direction:column;gap:1px;padding:6px 10px;border-radius:10px;font:700 13px/1.25 var(--fb,inherit);background:rgba(59,123,255,.16);color:#9cc0ff;border:1px solid rgba(59,123,255,.35)}
+.otag.local{background:rgba(46,204,113,.13);color:#7fe0a8;border-color:rgba(46,204,113,.35)}
+.otag b{color:#fff}.otag small{font-weight:600;opacity:.8;font-size:12px}
+.otag.sm{font-size:12px;padding:5px 8px}
+.chip.webchip{border-color:rgba(59,123,255,.6)}
 .tbl .tbh{min-width:0;flex-wrap:wrap}.tbl .nm{min-width:0;overflow-wrap:anywhere}.tbl .nm.long{font-size:20px;line-height:1.15;white-space:normal!important}
 .chips{scroll-behavior:smooth;user-select:none;-webkit-user-select:none}
 .chips.drag{scroll-behavior:auto;cursor:grabbing}
@@ -427,6 +432,13 @@ const A={};
 const COLS=['products','tables','kitchen','sales','staff','shifts','customers','cash','settings','reservas'];
 const S={}; COLS.forEach(c=>S[c]={});
 function nrm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
+/* Origen de los pedidos de cliente: por la web (para recoger) o en el local (QR de la mesa) */
+function custNames(t){const n=new Set();(t.webCust||[]).forEach(c=>c&&c.name&&n.add(c.name));(t.items||[]).forEach(i=>{if(i.by==='cliente'){if(i.cust)n.add(i.cust);else if(i.custId&&S.customers&&S.customers[i.custId])n.add(S.customers[i.custId].name)}});if(!n.size&&t.customerId&&S.customers&&S.customers[t.customerId]&&(t.items||[]).some(i=>i.by==='cliente'))n.add(S.customers[t.customerId].name);return [...n]}
+function origin(t){if(!t)return null;const cl=(t.items||[]).some(i=>i.by==='cliente');
+  if(t.pickup||(t.zone||'')==='Para recoger')return {k:'web',ic:'🌐',txt:'Pedido por la web',sub:'para recoger'+(t.pickup?' a las '+t.pickup:''),names:custNames(t)};
+  if(cl||(t.webCust||[]).length)return {k:'local',ic:'📱',txt:'Pedido en el local',sub:(t.items||[]).some(i=>i.web)||(t.webCust||[]).length?'QR de la mesa':'modo cliente',names:custNames(t)};
+  return null}
+function originTag(o,sm){if(!o)return '';return `<span class="otag ${o.k}${sm?' sm':''}"><span>${o.ic} ${o.txt}</span>${o.names.length?'<b>👤 '+esc(o.names.join(', '))+'</b>':''}<small>${esc(o.sub)}</small></span>`}
 const FQ={};
 function fq(k){return nrm(FQ[k]||'').trim()}
 function fm(k,txt){const q=fq(k);return !q||nrm(txt).includes(q)}
@@ -685,9 +697,9 @@ VIEWS.sala=()=>{
   const ts=tables();
   if(!ts.length)return emptyStart('Tu sala está vacía','Empieza con una sala, terraza y barra de ejemplo y una carta de bar típica. Después podrás cambiar nombres, precios y mesas.');
   const isWeb=t=>!!t.pickup||(t.zone||'')==='Para recoger';
-  const zones=['Todas',...new Set(ts.map(t=>t.zone||'Sala'))];if(ts.some(isWeb)&&!zones.includes('Mostrador'))zones.push('Mostrador');
+  const zones=['Todas','__web',...new Set(ts.map(t=>t.zone||'Sala'))];if(ts.some(isWeb)&&!zones.includes('Mostrador'))zones.push('Mostrador');
   if(!zones.includes(ui.zone))ui.zone='Todas';
-  const shown=ts.filter(t=>(fq('sala')||ui.zone==='Todas'||(t.zone||'Sala')===ui.zone||(ui.zone==='Mostrador'&&isWeb(t)))&&fm('sala',[t.name,'mesa '+t.name,t.zone,t.waiter,t.customerId&&S.customers[t.customerId]?S.customers[t.customerId].name:'',(t.items||[]).map(i=>i.name).join(' ')].join(' ')));
+  const shown=ts.filter(t=>(fq('sala')||ui.zone==='Todas'||(ui.zone==='__web'?(!!origin(t)&&tStatus(t)!=='free'):((t.zone||'Sala')===ui.zone||(ui.zone==='Mostrador'&&isWeb(t)))))&&fm('sala',[t.name,'mesa '+t.name,t.zone,t.waiter,t.customerId&&S.customers[t.customerId]?S.customers[t.customerId].name:'',(t.items||[]).map(i=>i.name).join(' ')].join(' ')));
   const open=ts.filter(t=>tStatus(t)!=='free');
   const today=salesFrom(dayStart()).reduce((s,x)=>s+x.total,0);
   return `<div class="vhead"><div><h1 class="view">Sala</h1><div class="sub">${new Date().toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})} · atiende ${esc(meName())}</div></div><div class="sp"></div><button class="btn pri qsale" data-act="quick-sale">⚡ Venta rápida</button></div>
@@ -698,12 +710,12 @@ VIEWS.sala=()=>{
     <div class="kpi"><div class="l">Cobrado hoy</div><div class="v gold num">${eur(today)}</div></div>
   </div>
   ${billarAlarmStrip()}${readyStrip()}${webStrip()}
-  <div class="chips" style="margin-bottom:10px">${zones.map(z=>{const nw=z==='Mostrador'?ts.filter(t=>isWeb(t)&&tStatus(t)!=='free').length:0;return `<button class="chip ${ui.zone===z?'on':''}" data-act="zone" data-z="${esc(z)}">${esc(z)}${nw?` <span class="pill blue" style="margin-left:4px;padding:1px 7px">🌐 ${nw}</span>`:''}</button>`}).join('')}</div>
+  <div class="chips" style="margin-bottom:10px">${zones.map(z=>{if(z==='__web'){const n=ts.filter(t=>origin(t)&&tStatus(t)!=='free').length;return `<button class="chip webchip ${ui.zone===z?'on':''}" data-act="zone" data-z="__web">🌐 Pedidos de clientes${n?` <span class="pill blue" style="margin-left:4px;padding:1px 7px">${n}</span>`:''}</button>`}const nw=z==='Mostrador'?ts.filter(t=>isWeb(t)&&tStatus(t)!=='free').length:0;return `<button class="chip ${ui.zone===z?'on':''}" data-act="zone" data-z="${esc(z)}">${esc(z)}${nw?` <span class="pill blue" style="margin-left:4px;padding:1px 7px">🌐 ${nw}</span>`:''}</button>`}).join('')}</div>
   ${fsBox('sala','Buscar mesa, camarero, cliente o producto en mesa…')}${shown.length?'':'<div class="empty"><h3>Sin resultados</h3></div>'}
   <div class="tables">${shown.map(t=>{const st=tStatus(t);const n=(t.items||[]).reduce((s,i)=>s+i.qty,0);
     return `<button class="tbl ${st} ${(t.zone||'')==='Barra'?'barra':''} ${isBillar(t)?'billar':''}" data-act="open-table" data-id="${t.id}">
       <span class="row tbh"><span class="nm ${String(t.name).length>8?'long':''}">${esc(t.name)}</span><span class="pill ${st}">${STATUS[st]}</span></span>
-      ${isWeb(t)?'<span class="row" style="gap:6px"><span class="pill blue">🌐 Pedido web</span></span>':''}
+      ${st!=='free'&&origin(t)?originTag(origin(t),true):''}
       ${t.call||(t.items||[]).some(i=>i.by==='cliente'&&!i.sent)?`<span class="row" style="gap:6px;flex-wrap:wrap">${t.call?'<span class="pill callp">Llama al camarero</span>':''}${(t.items||[]).some(i=>i.by==='cliente'&&!i.sent)?'<span class="pill cliep">Pedido del cliente</span>':''}</span>`:''}
       <span class="meta">${esc(t.zone||'Sala')} · ${t.guests?t.guests+' pers.':(t.seats||0)+' plazas'}${st!=='free'?' · '+fmtMin(mins(t.openedAt)):''}</span>
       ${isBillar(t)&&t.timerStart?poolSVG(t,false):''}
@@ -751,7 +763,7 @@ VIEWS.comanda=()=>{
     ${isBillar(t)&&hasTimer(t)?`<div class="ln"><span class="pill blue">⏱</span><span class="lt"><b>Billar en curso</b><small><span data-tick="${t.id}" data-f="clock">${fmtClock(tSecs(t))}</span> · se añade al parar o cobrar</small></span><span class="lp" data-tick="${t.id}" data-f="cost">${eur(billarCost(tSecs(t)))}</span></div>`:''}
     <div class="lines">${items.length?items.map(i=>`<div class="ln">
         <div class="qty"><button data-act="qty" data-k="${i.k}" data-d="-1" aria-label="Quitar uno">−</button><span>${i.qty}</span><button data-act="qty" data-k="${i.k}" data-d="1" aria-label="Añadir uno">+</button></div>
-        <button class="lt" data-act="line" data-k="${i.k}"><b>${esc(i.name)}</b><small>${i.sent?'Enviado':i.by==='cliente'?'<span class="new" style="color:var(--gold)">Pedido por el cliente</span>':'<span class="new">Nuevo</span>'}${i.note?' · '+esc(i.note):''} · ${eur(i.price)}</small></button>
+        <button class="lt" data-act="line" data-k="${i.k}"><b>${esc(i.name)}</b><small>${i.sent?'Enviado':i.by==='cliente'?`<span class="new" style="color:var(--gold)">${t.pickup?'🌐 Por la web':'📱 En el local'}${i.cust?' · '+esc(i.cust):(i.custId&&S.customers[i.custId]?' · '+esc(S.customers[i.custId].name):'')}</span>`:'<span class="new">Nuevo</span>'}${i.note?' · '+esc(i.note):''} · ${eur(i.price)}</small></button>
         <span class="lp">${eur(i.price*i.qty)}</span></div>`).join(''):(isBillar(t)&&hasTimer(t)?'':'<p class="muted" style="padding:14px 8px;margin:0">Toca un producto para añadirlo a la mesa.</p>')}</div>
     <div class="tf">
       <div class="tot-row"><span class="muted">Total (IVA incl.)</span><b data-tick="${t.id}" data-f="total">${eur(live)}</b></div>
@@ -1131,8 +1143,8 @@ function readyStrip(){
 function webStrip(){
   const ts=tables().filter(t=>webUnsent(t).length);
   if(!ts.length)return '';
-  return `<div class="alerts"><h2 style="margin-top:0">Pedidos web nuevos</h2>${ts.map(t=>{const it=webUnsent(t);const who=[...new Set(it.map(i=>i.cust).filter(Boolean))].join(', ');
-    return `<button class="alert web" data-act="open-table" data-id="${t.id}"><div class="at"><b>${esc(tLabel(t))}${t.pickup?' · recoge '+esc(t.pickup):''}</b><small>${esc(who||'Cliente')} · ${it.reduce((s,i)=>s+i.qty,0)} art. · ${eur(it.reduce((s,i)=>s+i.price*i.qty,0))} · hace ${fmtMin(mins(Math.min(...it.map(i=>i.at||now()))))}</small></div><span class="btn sm pri">Ver y enviar a cocina</span></button>`}).join('')}</div>`;
+  return `<div class="alerts"><h2 style="margin-top:0">Pedidos de clientes nuevos (web y QR)</h2>${ts.map(t=>{const it=webUnsent(t);const who=[...new Set(it.map(i=>i.cust).filter(Boolean))].join(', ');
+    return `<button class="alert web" data-act="open-table" data-id="${t.id}"><div class="at"><b>${esc(tLabel(t))}${t.pickup?' · recoge '+esc(t.pickup):''}</b><span class="otag ${t.pickup?'web':'local'} sm" style="display:inline-flex;margin:6px 0 4px">${t.pickup?'🌐 Pedido por la web · para recoger':'📱 Pedido en el local · QR de la mesa'}</span><small>${esc(who||'Cliente')} · ${it.reduce((s,i)=>s+i.qty,0)} art. · ${eur(it.reduce((s,i)=>s+i.price*i.qty,0))} · hace ${fmtMin(mins(Math.min(...it.map(i=>i.at||now()))))}</small></div><span class="btn sm pri">Ver y enviar a cocina</span></button>`}).join('')}</div>`;
 }
 /* Clientes web de la mesa (en la comanda) */
 function webCustBar(t){
