@@ -1520,7 +1520,7 @@ function printDoc(title,html){
     *{box-sizing:border-box}body{margin:0;color:#000;background:#fff;font:12px/1.45 ui-monospace,Menlo,Consolas,'Courier New',monospace}
     .receipt{width:72mm;margin:0 auto;padding:2mm 0}.receipt .c{text-align:center}.receipt img{width:22mm;height:22mm;display:block;margin:0 auto 2mm;filter:grayscale(1) contrast(1.4)}
     .receipt .rn{font:700 16px Georgia,serif;text-align:center}.receipt hr{border:0;border-top:1px dashed #000;margin:2mm 0}
-    .receipt .rr{display:flex;justify-content:space-between;gap:3mm}.receipt .rt{display:grid;grid-template-columns:1fr 15mm 9mm 16mm;gap:1mm}.receipt .rt span:not(:first-child),.receipt .rt3 span:not(:first-child){text-align:right}.receipt .rt3{display:grid;grid-template-columns:1fr 18mm 18mm;gap:1mm}.receipt .rh{font-weight:800;font-size:11px}.receipt .pay{font-size:20px}.receipt .big{font-weight:800;font-size:15px}
+    .receipt .rr{display:flex;justify-content:space-between;gap:3mm}.receipt .rt{display:grid;grid-template-columns:1fr 15mm 9mm 16mm;gap:1mm}.receipt .rt span:not(:first-child),.receipt .rt3 span:not(:first-child){text-align:right}.receipt .rt3{display:grid;grid-template-columns:1fr 18mm 18mm;gap:1mm}.receipt .rh{font-weight:800;font-size:11px}.receipt .rt4{display:grid;grid-template-columns:11mm 1fr 11mm 17mm;gap:1mm;font-size:11px}.receipt .rt4 span:last-child{text-align:right}.receipt .pay{font-size:20px}.receipt .big{font-weight:800;font-size:15px}
     .receipt .huge{font:900 26px/1.1 Arial,sans-serif;text-align:center;margin:1mm 0}.receipt .kl{font:700 16px/1.35 Arial,sans-serif;display:flex;gap:3mm}.receipt .kl b{min-width:9mm}
     .receipt .kn{font:italic 13px Arial,sans-serif;margin:0 0 1.5mm 12mm}.receipt .inv{background:#000;color:#fff;text-align:center;font:800 14px Arial,sans-serif;padding:1mm;letter-spacing:1px}
   </style></head><body>${html}</body></html>`);d.close();
@@ -1549,11 +1549,54 @@ function printBill(tid){const t=S.tables[tid];if(!t)return;const items=t.items||
    <div class="rr"><span>Base imponible</span><span>${eur(base)}</span></div><div class="rr"><span>IVA ${iva}%</span><span>${eur(r2(tot-base))}</span></div>
    <div class="rr big"><span>TOTAL</span><span>${eur(tot)}</span></div><hr><div class="c">Cuenta provisional · no válida como factura</div></div>`)}
 /* Resumen del cierre de caja */
-function printCash(c){printDoc('Cierre de caja',`<div class="receipt">${pHead()}<div class="c big">CIERRE DE CAJA</div><div class="c">${dmy(c.openedAt||c.from)} ${hhmm(c.openedAt||c.from)} → ${dmy(c.at)} ${hhmm(c.at)}</div><div class="c">${c.openedBy?'Abrió: '+esc(c.openedBy)+' · ':''}Cerró: ${esc(c.by||'')}</div><hr>
-  ${c.fondo!=null?`<div class="rr"><span>Fondo de apertura</span><span>${eur(c.fondo)}</span></div>`:''}<div class="rr"><span>Tickets</span><span>${c.tickets}</span></div><div class="rr"><span>Ventas</span><span>${eur(c.sales)}</span></div><hr>
-  <div class="rr"><span>Efectivo</span><span>${eur(c.cash)}</span></div><div class="rr"><span>Tarjeta</span><span>${eur(c.card)}</span></div><div class="rr"><span>Bizum</span><span>${eur(c.bizum)}</span></div><hr>
-  <div class="rr"><span>Efectivo esperado</span><span>${eur(c.expected)}</span></div><div class="rr"><span>Efectivo contado</span><span>${eur(c.counted)}</span></div>
-  <div class="rr big"><span>Descuadre</span><span>${eur(c.diff)}</span></div>${c.notes?`<hr><div>${esc(c.notes)}</div>`:''}</div>`)}
+function printCash(c){
+  const to=c.at,from=c.from||c.openedAt||0;
+  const all=list('sales').filter(s=>s.at>=from&&s.at<=to).sort((a,b)=>a.at-b.at);
+  const ss=all.filter(s=>!s.void),vd=all.filter(s=>s.void);
+  const R=(l,v,cl)=>`<div class="rr${cl?' '+cl:''}"><span>${l}</span><span>${v}</span></div>`;
+  const H=t=>`<hr><div class="c" style="font-weight:800;letter-spacing:.06em">${t}</div>`;
+  const sum=f=>r2(ss.reduce((q,s)=>q+(+f(s)||0),0));
+  const net=sum(s=>s.total),disc=sum(s=>s.discount),tips=sum(s=>s.tip),gross=r2(net+disc);
+  const pax=ss.reduce((q,s)=>q+(s.guests||0),0);
+  const byM={};ss.forEach(s=>{const m=byM[s.method]||(byM[s.method]={n:0,v:0});m.n++;m.v+=s.total+(s.tip||0)});
+  const byIva={};ss.forEach(s=>{const k=s.iva||0;const o=byIva[k]||(byIva[k]={b:0,q:0});const b=s.total/(1+k/100);o.b+=b;o.q+=s.total-b});
+  const prod={},cat={};ss.forEach(s=>{const f=s.subtotal?s.total/s.subtotal:1;(s.items||[]).forEach(i=>{const ct=(S.products[i.pid]&&S.products[i.pid].cat)||'Otros';const k=ct+'|'+i.name;const o=prod[k]||(prod[k]={ct,n:i.name,q:0,v:0});o.q+=i.qty;o.v+=i.qty*i.price;const cc=cat[ct]||(cat[ct]={q:0,v:0});cc.q+=i.qty;cc.v+=i.qty*i.price*f})});
+  const cats=cfg().cats||[];const co=ct=>{const i=cats.indexOf(ct);return i<0?999:i};
+  const byS={};ss.forEach(s=>{const k=s.staff||'Sin asignar';const o=byS[k]||(byS[k]={n:0,v:0});o.n++;o.v+=s.total});
+  const plist=Object.values(prod).sort((a,b)=>co(a.ct)-co(b.ct)||b.q-a.q);let lastC='';
+  const ML={efectivo:'Efectivo',tarjeta:'Tarjeta',bizum:'Bizum'};
+  printDoc('Cierre de caja',`<div class="receipt">${pHead()}<div class="c big">CIERRE DE CAJA</div>
+  <div class="c">Desde ${dmy(c.openedAt||from)} ${hhmm(c.openedAt||from)}<br>Hasta ${dmy(to)} ${hhmm(to)}</div>
+  <div class="c">${c.openedBy?'Abrió: '+esc(c.openedBy)+'<br>':''}Cerró: ${esc(c.by||'')} · ${esc(devName())}</div>
+  ${H('RESUMEN')}
+  ${R('Tickets cobrados',ss.length)}${pax?R('Personas atendidas',pax):''}
+  ${R('Ventas brutas',eur(gross))}${disc?R('Descuentos','−'+eur(disc)):''}
+  ${R('Ventas netas',eur(net),'big')}
+  ${tips?R('Propinas',eur(tips)):''}${R('Ticket medio',eur(ss.length?net/ss.length:0))}
+  ${vd.length?R('Tickets anulados',vd.length+' · '+eur(vd.reduce((q,s)=>q+s.total,0))):''}
+  ${H('FORMAS DE PAGO')}
+  ${['efectivo','tarjeta','bizum',...Object.keys(byM).filter(k=>!ML[k])].map(k=>R((ML[k]||k)+' ('+((byM[k]||{}).n||0)+')',eur((byM[k]||{}).v||0))).join('')}
+  ${R('TOTAL COBRADO',eur(net+tips),'big')}
+  ${H('IMPUESTOS')}
+  <div class="rt3 rh"><span>IVA</span><span>BASE</span><span>CUOTA</span></div>
+  ${Object.entries(byIva).map(([k,o])=>`<div class="rt3"><span>${k}%</span><span>${eur(o.b)}</span><span>${eur(o.q)}</span></div>`).join('')||'<div class="c">—</div>'}
+  ${H('CUADRE DE EFECTIVO')}
+  ${c.fondo!=null?R('Fondo de apertura',eur(c.fondo)):''}${R('+ Cobrado en efectivo',eur(c.cash))}
+  ${R('= Esperado en caja',eur(c.expected))}${R('Contado',eur(c.counted))}
+  ${R('Descuadre',(c.diff>0?'+':'')+eur(c.diff),'big')}
+  ${H('VENTAS POR CATEGORÍA')}
+  ${Object.entries(cat).sort((a,b)=>co(a[0])-co(b[0])).map(([k,o])=>R(esc(k)+' ('+o.q+')',eur(o.v))).join('')||'<div class="c">Sin ventas</div>'}
+  ${H('PRODUCTOS VENDIDOS')}
+  <div class="rt rh"><span>PRODUCTO</span><span></span><span>UDS.</span><span>TOTAL</span></div>
+  ${plist.map(o=>{const hd=o.ct!==lastC?`<div style="font-weight:800;margin-top:1.5mm">${esc(o.ct)}</div>`:'';lastC=o.ct;return hd+`<div class="rt"><span>${esc(o.n)}</span><span></span><span>${o.q}</span><span>${eur(o.v)}</span></div>`}).join('')||'<div class="c">Sin ventas</div>'}
+  ${R('<b>Total unidades</b>','<b>'+plist.reduce((q,o)=>q+o.q,0)+'</b>')}
+  ${H('POR CAMARERO')}
+  ${Object.entries(byS).sort((a,b)=>b[1].v-a[1].v).map(([k,o])=>R(esc(k)+' ('+o.n+')',eur(o.v))).join('')||'<div class="c">—</div>'}
+  ${H('LISTADO DE TICKETS')}
+  ${all.map(s=>`<div class="rt4"><span>${hhmm(s.at)}</span><span>${esc(String(s.no||'').slice(-3))} ${/^\d+$/.test(String(s.table))?'M'+esc(s.table):esc(String(s.table||'').slice(0,12))}</span><span>${s.void?'ANUL.':esc((s.method||'').slice(0,4))}</span><span>${s.void?'<s>'+eur(s.total)+'</s>':eur(s.total)}</span></div>`).join('')||'<div class="c">Sin tickets</div>'}
+  ${c.notes?`${H('OBSERVACIONES')}<div>${esc(c.notes)}</div>`:''}
+  <hr><div class="c" style="margin-top:6mm">Firma: ______________________</div>
+  <div class="c" style="font-size:11px;margin-top:2mm">Impreso ${dmy(now())} ${hhmm(now())}</div></div>`)}
 /* Lista de reservas */
 function printRes(rs,title){printDoc('Reservas',`<div class="receipt">${pHead()}<div class="c big">RESERVAS · ${esc(title)}</div><div class="c">Impreso ${dmy(now())} ${hhmm(now())}</div><hr>
   ${rs.length?rs.map(r=>`<div class="rr big"><span>${esc(r.time)} · ${esc(r.name)}</span><span>${esc(r.pax)}p</span></div><div>${esc(r.date)} · ${esc(r.zone||'')} · ${esc(r.phone)}${r.status?' · '+esc(r.status):''}</div>${r.notes?`<div class="kn" style="margin-left:0">» ${esc(r.notes)}</div>`:''}<hr>`).join(''):'<div class="c">Sin reservas</div>'}</div>`)}
@@ -1645,7 +1688,7 @@ A.cierre=()=>{
    <div class="tot-row"><span>Efectivo esperado en caja</span><b>${eur(exp)}</b></div></div>
    <label class="f">Efectivo contado (€)<input class="inp num" id="cz-count" inputmode="decimal" placeholder="${exp}"></label>
    <label class="f" style="margin-top:10px">Observaciones<input class="inp" id="cz-notes" placeholder="Opcional"></label>
-   <button class="sel-line ${lsGet('blounge-print',true)?'on':''}" data-act="cz-print" style="margin-top:12px"><span class="ck"></span><span class="sp">🖨️ Imprimir el resumen del cierre</span></button>
+   <button class="sel-line on" data-act="cz-print" style="margin-top:12px"><span class="ck"></span><span class="sp">🖨️ Imprimir el informe completo del cierre (ventas, pagos, IVA, productos, camareros y tickets)</span></button>
    <div class="mf"><button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="save-cierre" data-from="${from}" data-exp="${exp}">Cerrar caja</button></div>`);
 };
 A['cz-print']=el=>el.classList.toggle('on');
